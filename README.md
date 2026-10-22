@@ -1,6 +1,6 @@
 # narrative-sourcing
 
-### → [Open the app](https://pbchrist.github.io/narrative-sourcing/)
+**The hosted app is offline.** This repo is private and GitHub Pages is not enabled (last deploy 2026-09-08). To use it, serve `docs/` locally (`python3 -m http.server -d docs`) and open the printed address.
 
 AI outreach doesn't work anymore. Recruiters use AI to write
 personalized messages at scale, candidates recognize them on sight and
@@ -24,7 +24,7 @@ every claim quoting the source word for word, and a graph of the arc you can
 turn. Runs in your browser against a model you choose.
 
 **Does the rule actually do anything?** I ran the ablation and
-[published the result](https://pbchrist.github.io/narrative-sourcing/evidence.html),
+[wrote up the result](docs/evidence.html),
 including the part where the effect is smaller than I expected and not
 statistically significant. The grading is done by the same deterministic check
 the product ships. No model judges it, including me.

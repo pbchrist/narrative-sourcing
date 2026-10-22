@@ -6,7 +6,7 @@ The one rules file for any AI working here (Claude, Hermes, Grok Bot, ChatGPT). 
 
 A recruiter pastes a résumé or LinkedIn profile and gets the connective tissue for a message worth sending: what the person left, what they are reaching for, what is unresolved. Every claim quotes the source word for word; anything the model cannot quote is deleted before the reader sees it.
 
-Static site in `docs/` (GitHub Pages, https://pbchrist.github.io/narrative-sourcing/; Pages answered 404 on 2026-10-22, so check before saying it's live). The model is a Qwen box on Patrick's hardware behind a Tailscale funnel; `docs/endpoint.json` holds the URL. The worked example replays a saved run through the live gates, so the site works even when that machine sleeps.
+Static site in `docs/`. Not hosted: the repo is private and GitHub Pages is off (last deploy 2026-09-08). Serve it locally with `python3 -m http.server -d docs`. The model is a Qwen box on Patrick's hardware behind a Tailscale funnel; `docs/endpoint.json` holds the URL. The worked example replays a saved run through the live gates, so the site works even when that machine sleeps.
 
 ## Run and test (all of them, before pushing anything)
 
