@@ -145,7 +145,17 @@ footer label.keep input{width:auto;margin-right:7px;vertical-align:-1px}
       cursor:pointer;text-decoration:underline}
     .fitblock{background:var(--card);border:1px solid var(--rule);border-left:3px solid var(--ink3);
       padding:16px 18px;border-radius:3px;margin:22px 0 18px}
+    .fitblock.yes{border-left-color:var(--teal)}
+    .fitblock.no{border-left-color:var(--red)}
+    .fitblock.amb{border-left-color:var(--acc)}
     .fitblock .lbl{color:var(--ink3)}
+    .fverdict{display:inline-block;font:600 11px/1 "IBM Plex Mono",monospace;letter-spacing:.12em;
+      text-transform:uppercase;padding:4px 9px;border-radius:2px;margin:6px 0 10px}
+    .fverdict.yes{background:rgba(63,224,196,.14);color:var(--teal);border:1px solid var(--teal)}
+    .fverdict.no{background:rgba(255,107,87,.14);color:var(--red);border:1px solid var(--red)}
+    .fverdict.amb{background:rgba(241,88,10,.14);color:var(--acc);border:1px solid var(--acc)}
+    .fitflags{margin:10px 0 0;padding-left:18px;font-size:13.5px;color:var(--ink2)}
+    .fitflags li{margin-bottom:5px}
     .playbook{background:var(--card);border:1px solid var(--rule);border-left:3px solid var(--teal);
       padding:20px 22px;border-radius:3px;margin:24px 0 18px}
     .playbook h3{margin:4px 0 6px;font-size:18px;letter-spacing:-.01em}
@@ -215,11 +225,11 @@ weaker than I expected.</p>
   <label class="f"><span>Name (optional)</span><input id="name" autocomplete="off"></label>
 </details>
 
-<details class="more">
+<details class="more" id="rolebox">
   <summary>Match against a role <em>(optional)</em></summary>
   <label class="f" style="margin-top:12px">
-    <span>Job description</span>
-    <textarea id="role" style="min-height:100px" placeholder="Paste the job description. Overlap is computed deterministically — no extra model call, no scoring, just which terms from the role appear in the profile and which arc beats name them."></textarea>
+    <span>Job description or target move</span>
+    <textarea id="role" style="min-height:100px" placeholder="Paste the job description or target move. Evaluates whether this role continues or fractures their career arc, flags risks to address directly, and checks shared vocabulary."></textarea>
   </label>
 </details>
 

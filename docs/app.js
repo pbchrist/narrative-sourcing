@@ -301,7 +301,7 @@ async function endpointFor(s, fallback){
   return await hostedURL(fallback);
 }
 
-async function complete(prompt){
+async function complete(prompt, sys=SYSTEM){
   const s=settings();
   const url=await endpointFor(s, HOSTED.url);
   if(!url) throw new Error("No model is set up — open Settings and point this at one.");
@@ -310,14 +310,14 @@ async function complete(prompt){
   const h={"Content-Type":"application/json"}; let body;
   if(anth){ h["x-api-key"]=s.key||""; h["anthropic-version"]="2023-06-01";
     h["anthropic-dangerous-direct-browser-access"]="true";
-    body={model:s.model||"claude-sonnet-4-5",max_tokens:4000,system:SYSTEM,messages:[{role:"user",content:prompt}]};
+    body={model:s.model||"claude-sonnet-4-5",max_tokens:4000,system:sys,messages:[{role:"user",content:prompt}]};
   } else { if(s.key) h.Authorization="Bearer "+s.key;
     // Same profile, same answer. At 0.2 the same résumé produced three
     // surviving claims one minute and four the next, one of them a departure
     // the other run never proposed - and a recruiter cannot be handed two
     // different careers for the same person and told both were evidenced.
     // seed is honoured by llama.cpp and ignored by everyone else.
-    body={messages:[{role:"system",content:SYSTEM},{role:"user",content:prompt}],
+    body={messages:[{role:"system",content:sys},{role:"user",content:prompt}],
           temperature:0,top_p:1,seed:7,max_tokens:8000};
     if(s.model) body.model=s.model; }
   const r=await fetch(url,{method:"POST",headers:h,body:JSON.stringify(body)});
@@ -501,23 +501,112 @@ function computeFit(profileText, roleText){
   return { matched, ratio: roleTerms.size ? matched.length / roleTerms.size : 0,
            roleTerms: roleTerms.size };
 }
+const FIT_SYSTEM = `You are given a reading of a candidate's career arc and a description of what they are being considered for. That description may be a full job posting, a talent pool handoff, or a single sentence describing a move. Treat whatever you are given as the move under consideration.
+
+Judge one thing: does this move continue that arc, or does it fracture it?
+
+You are not scoring qualifications. Skills overlap is computed separately and is not your job. Your job is the narrative question: would making this move be the next chapter of the story you were given, a detour from it, or a contradiction of it? If the description is thin, say so in your reasoning rather than inventing detail to judge.
+
+Return ONLY a JSON object:
+{
+  "continues_arc": true | false | null,
+  "reasoning": "two or three sentences",
+  "risk_flags": ["things the recruiter should raise directly rather than paper over"]
+}
+
+Use null when the evidence genuinely does not support a verdict. null is a real answer and is preferred over a confident guess. Do not write anything addressed to the candidate.`;
+
+const FIT_AMBIGUITY_FLOOR = 0.45;
+
+function parseFitVerdict(v){
+  if(typeof v === "boolean") return v;
+  if(v === null || v === undefined) return null;
+  const s = String(v).trim().toLowerCase();
+  if(["true","yes"].includes(s)) return true;
+  if(["false","no"].includes(s)) return false;
+  return null;
+}
+
+function buildFitPrompt(arc, roleText){
+  const lines = [
+    "CAREER ARC",
+    "Throughline: " + (arc.throughline || "(withheld)"),
+    "Unresolved tension: " + (arc.unresolved_tension || "(none)"),
+    "Arc confidence (derived from verified evidence): " + arc.confidence,
+    "Departures:"
+  ];
+  if(!arc.departures.length) lines.push("  (none survived evidence verification)");
+  arc.departures.forEach(b => {
+    lines.push(`  - ${b.description} [confidence ${b.confidence}]`);
+    lines.push(`    evidence: "${b.evidence}"`);
+  });
+  lines.push("Pursuits:");
+  if(!arc.pursuits.length) lines.push("  (none survived evidence verification)");
+  arc.pursuits.forEach(b => {
+    lines.push(`  - ${b.description} [confidence ${b.confidence}]`);
+    lines.push(`    evidence: "${b.evidence}"`);
+  });
+  lines.push("", "UNDER CONSIDERATION", roleText);
+  return lines.join("\n");
+}
+
+async function assessRoleFit(arc, roleText){
+  const rawJson = extractJSON(await complete(buildFitPrompt(arc, roleText), FIT_SYSTEM));
+  let reasoning = String(rawJson.reasoning || "").trim();
+  if(!reasoning) throw new Error("Role-fit response contained no reasoning.");
+  let verdict = parseFitVerdict(rawJson.continues_arc);
+  const rawFlags = (Array.isArray(rawJson.risk_flags) ? rawJson.risk_flags : [])
+    .map(f => String(f || "").trim()).filter(Boolean);
+  const flags = [];
+  if(verdict !== null && arc.confidence < FIT_AMBIGUITY_FLOOR){
+    flags.push(`Verdict withheld: the arc's own confidence is ${arc.confidence}, below the ${FIT_AMBIGUITY_FLOOR} floor. The model offered a verdict but the arc is too thinly evidenced to support one.`);
+    verdict = null;
+  }
+  const quotes = [...arc.departures, ...arc.pursuits].map(b => b.evidence);
+  let withheld_reasoning = null;
+  const rKind = scanSendable(reasoning, quotes);
+  if(rKind){
+    withheld_reasoning = rKind;
+    reasoning = "";
+    flags.unshift(`Role rationale withheld: the model produced ${rKind}, which is message text rather than a brief.`);
+  }
+  for(const f of rawFlags){
+    if(scanSendable(f, quotes))
+      flags.push("A risk flag was withheld because it read as text addressed to the candidate rather than to the recruiter.");
+    else
+      flags.push(f);
+  }
+  return { continues_arc: verdict, reasoning, risk_flags: flags, withheld_reasoning };
+}
+
 function renderFit(fit, arc){
-  if(!fit.roleTerms) return "";
-  const pct = Math.round(fit.ratio * 100);
-  const aligned = [...arc.pursuits, ...arc.departures].filter(b =>
+  const nf = arc && arc._fit;
+  if(!fit.roleTerms && !nf) return "";
+  const pct = fit.roleTerms ? Math.round(fit.ratio * 100) : 0;
+  const aligned = fit.roleTerms ? [...arc.pursuits, ...arc.departures].filter(b =>
     fit.matched.some(t => b.description.toLowerCase().includes(t)
-                       || b.evidence.toLowerCase().includes(t)));
-  return `<div class="fitblock">
-    <span class="lbl">Role fit &mdash; keyword overlap (no model)</span>
-    <p style="margin:8px 0 0;font-size:15px">${pct}% of role terms appear in the
-      profile &mdash; ${fit.matched.length} of ${fit.roleTerms}. Deterministic:
-      no AI judgment, no scoring, just shared vocabulary.</p>
-    ${fit.matched.length ? `<div style="margin-top:12px"><span class="lbl">Shared terms</span>
-      <div style="margin-top:6px">${fit.matched.map(t=>`<span class="ftag">${esc(t)}</span>`).join("")}</div>
+                       || b.evidence.toLowerCase().includes(t))) : [];
+  let verdictCls = "", verdictText = "";
+  if(nf){
+    if(nf.continues_arc === true){ verdictCls = "yes"; verdictText = "Continues the arc"; }
+    else if(nf.continues_arc === false){ verdictCls = "no"; verdictText = "Fractures the arc"; }
+    else { verdictCls = "amb"; verdictText = "Ambiguous — evidence does not force a call"; }
+  }
+  return `<div class="fitblock ${verdictCls}">
+    <span class="lbl">${nf ? "Role fit &mdash; does this role continue their story?" : "Role fit &mdash; keyword overlap (no model)"}</span>
+    ${nf ? `<div><span class="fverdict ${verdictCls}">${verdictText}</span></div>
+      ${nf.reasoning ? `<p style="margin:4px 0 0;font-size:15.5px;line-height:1.5">${esc(nf.reasoning)}</p>` : ""}
+      ${nf.risk_flags && nf.risk_flags.length ? `<div style="margin-top:12px"><span class="lbl">Risks to address directly</span>
+        <ul class="fitflags">${nf.risk_flags.map(f=>`<li>${esc(f)}</li>`).join("")}</ul></div>` : ""}` : ""}
+    ${fit.roleTerms ? `<div style="margin-top:${nf ? "16px;padding-top:14px;border-top:1px solid var(--rule)" : "8px"}">
+      <span class="lbl">Shared vocabulary (deterministic, no model)</span>
+      <p style="margin:6px 0 0;font-size:14px;color:var(--ink2)">${pct}% of role terms appear in the
+        profile &mdash; ${fit.matched.length} of ${fit.roleTerms}.</p>
+      ${fit.matched.length ? `<div style="margin-top:8px">${fit.matched.map(t=>`<span class="ftag">${esc(t)}</span>`).join("")}</div>` : ""}
+      ${aligned.length ? `<div style="margin-top:12px"><span class="lbl">Arc beats that name role terms</span>
+        ${aligned.map(b=>`<div class="beat" style="margin-top:8px"><div class="bh"><b>${esc(b.description)}</b></div><q>${esc(b.evidence)}</q></div>`).join("")}
+      </div>` : `<p style="margin:8px 0 0;font-size:13.5px;color:var(--ink3)">No arc beats explicitly name role terms &mdash; overlap is in the profile text but not in any surviving claim.</p>`}
     </div>` : ""}
-    ${aligned.length ? `<div style="margin-top:14px"><span class="lbl">Arc beats that name role terms</span>
-      ${aligned.map(b=>`<div class="beat" style="margin-top:8px"><div class="bh"><b>${esc(b.description)}</b></div><q>${esc(b.evidence)}</q></div>`).join("")}
-    </div>` : `<p style="margin:10px 0 0;font-size:14px;color:var(--ink3)">No arc beats explicitly name role terms &mdash; overlap is in the profile text but not in any surviving claim.</p>`}
   </div>`;
 }
 
@@ -619,6 +708,16 @@ function briefText(arc, name){
         + "about the person. This tool does not write the message.]"
       : arc.unresolved_tension);
     (arc.tension_evidence||[]).forEach(q => L.push('  “' + q + '”'));
+    L.push("");
+  }
+  if(arc._fit){
+    const nf = arc._fit;
+    const v = nf.continues_arc === true ? "Continues the arc"
+            : nf.continues_arc === false ? "Fractures the arc"
+            : "Ambiguous — evidence does not force a call";
+    L.push("ROLE FIT", v);
+    if(nf.reasoning) L.push(nf.reasoning);
+    (nf.risk_flags||[]).forEach(f => L.push("— Risk: " + f));
     L.push("");
   }
   const pb = buildPlaybook(arc);
@@ -1511,9 +1610,19 @@ async function run(){
              + `This list was assembled from the dates below and is NOT part of the profile: never quote from it, `
              + `because a quote taken from here is not the person's own words and will be discarded.\n${chron}\n\n` : "")
       + `PROFILE TEXT (quote only from between these markers):\n---BEGIN PROFILE---\n${raw}\n---END PROFILE---`));
-    processArc(data, raw, name, ($("#role")||{value:""}).value.trim());
+    const roleText = ($("#role")||{value:""}).value.trim();
+    processArc(data, raw, name, roleText);
+    if(roleText){
+      status(`Arc read — now judging whether this role continues ${who0 || "their"} story...`);
+      try{
+        LAST_ARC._fit = await assessRoleFit(LAST_ARC, roleText);
+        renderArc(LAST_ARC, raw, name, roleText);
+      }catch(fe){
+        failures = failures.concat([`role-fit check skipped: ${fe.message}`]);
+      }
+    }
     remember(who0 || `profile · ${new Date().toLocaleString()}`,
-             {arc: LAST_ARC, raw, name,
+             {arc: LAST_ARC, raw, name, role: roleText,
               candidate_name: name || guessName(raw, "") || null,
               source_filename: LAST_FILE || null,
               created_at: new Date().toISOString(),
@@ -2021,8 +2130,18 @@ window.addEventListener("DOMContentLoaded",()=>{
       else { localStorage.removeItem(NOHIST); status("Prior searches will be kept in this browser."); }
     };
   }
-  status("Ready. Give it a GitHub username, or paste a profile.");
-  // A first-time visitor arrives with nothing to paste. Show them a real run
-  // rather than an empty page - it needs no model and no waiting.
-  if(!hist().length) showExample();
+  const params = new URLSearchParams(location.search);
+  const preRole = (params.get("role") || "").trim();
+  const prePool = (params.get("pool") || "").trim();
+  if(preRole){
+    const rb = $("#role"), box = $("#rolebox");
+    if(rb) rb.value = preRole;
+    if(box) box.open = true;
+    status(`Loaded target role${prePool ? " (" + prePool + ")" : ""} from Talent Market Map. Paste a candidate from that pool and click Read a profile of your own.`);
+  } else {
+    status("Ready. Give it a GitHub username, or paste a profile.");
+    // A first-time visitor arrives with nothing to paste. Show them a real run
+    // rather than an empty page - it needs no model and no waiting.
+    if(!hist().length) showExample();
+  }
 });
