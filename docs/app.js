@@ -467,6 +467,7 @@ function renderArc(arc, raw, name, role){
       <div><span class="lbl">What they are reaching for</span><div id="purs"></div></div>
     </div>
     ${shape("tension", "The open question", arc.unresolved_tension, arc.tension_evidence, "question", (arc._withheld||{}).unresolved_tension)}
+    ${renderPlaybook(arc)}
     <div class="row copyrow"><button class="btn" type="button" id="copybtn" onclick="copyBrief()">Copy brief</button></div>
     ${role ? renderFit(computeFit(raw, role), arc) : ""}`;
   const beat=b=>`<div class="beat"><div class="bh"><b>${esc(b.description)}</b><span class="pill">${b.confidence}</span></div>
@@ -520,6 +521,74 @@ function renderFit(fit, arc){
   </div>`;
 }
 
+// ---- recruiter outreach brief (deterministic, grounded, never sendable) -----
+function buildPlaybook(arc){
+  const kept = arc.departures.length + arc.pursuits.length;
+  const w = arc._withheld || {};
+  const byConf = arr => [...arr].sort((a,b) => (b.confidence||0) - (a.confidence||0));
+  const topPursuit = byConf(arc.pursuits)[0] || null;
+  const topDepartures = byConf(arc.departures).slice(0, 2);
+  const tension = (!w.unresolved_tension && arc.unresolved_tension) ? arc.unresolved_tension.trim() : "";
+
+  const leadAngle = topPursuit
+    ? topPursuit.description
+    : (!w.throughline && arc.throughline && kept > 0
+      ? arc.throughline
+      : "Evidence is too thin to anchor an opening angle — read the raw profile before writing.");
+  const leadQuote = topPursuit
+    ? topPursuit.evidence
+    : ((arc.throughline_evidence && arc.throughline_evidence[0]) || "");
+
+  const avoid = topDepartures.length
+    ? topDepartures.map(d => d.description)
+    : ["No verified departure survived — do not assume why they left past roles."];
+
+  const questions = [];
+  if(tension)
+    questions.push("Test the open tension directly: " + tension);
+  if(topPursuit)
+    questions.push("Ask what is still missing from their current trajectory around: " + topPursuit.description);
+  if(topDepartures[0])
+    questions.push("Confirm what they are done with so the role does not repeat it: " + topDepartures[0].description);
+  if(!questions.length)
+    questions.push("Ask what made their last move worth it and what problem they want next (no specific tension survived verification).");
+
+  const cautions = [];
+  if(kept === 0)
+    cautions.push("Zero claims survived verification (confidence " + arc.confidence + "). Treat this read as a guess.");
+  else if(arc.confidence < 0.6)
+    cautions.push("Low confidence (" + arc.confidence + " across " + kept + " verified claim" + (kept===1?"":"s") + "). Frame this as a hypothesis, not a settled fact.");
+  if(!tension)
+    cautions.push("No unresolved tension was verified — find a concrete reason for the move before reaching out.");
+
+  return { leadAngle, leadQuote, tension, avoid, questions, cautions };
+}
+
+function renderPlaybook(arc){
+  const p = buildPlaybook(arc);
+  return `<div class="playbook">
+    <span class="lbl">Outreach brief &mdash; built strictly from verified claims</span>
+    <h3>How to approach this person</h3>
+    <p class="pnote">Raw material for a human message &mdash; never copy-pasteable outreach. Every point below traces back to what survived the checks above.</p>
+    <div class="pgrid">
+      <div class="pcard angle">
+        <span class="lbl">Lead with this angle</span>
+        <p>${esc(p.leadAngle)}</p>
+        ${p.leadQuote ? `<q>${esc(p.leadQuote)}</q>` : ""}
+      </div>
+      <div class="pcard warn">
+        <span class="lbl">Do not pitch what they already left</span>
+        <ul>${p.avoid.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+      </div>
+      <div class="pcard tension full">
+        <span class="lbl">First-call angles to test</span>
+        <ul>${p.questions.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+        ${p.cautions.length ? `<p style="margin-top:10px;font-size:13px;color:var(--acc)"><b>Caution:</b> ${esc(p.cautions.join(" "))}</p>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+
 // ---- copy brief as plain text -----------------------------------------------
 function briefText(arc, name){
   const L = [];
@@ -552,6 +621,16 @@ function briefText(arc, name){
     (arc.tension_evidence||[]).forEach(q => L.push('  “' + q + '”'));
     L.push("");
   }
+  const pb = buildPlaybook(arc);
+  L.push("OUTREACH BRIEF (HUMAN-WRITTEN MESSAGE NOTES)");
+  L.push("Lead with: " + pb.leadAngle);
+  if(pb.leadQuote) L.push('  “' + pb.leadQuote + '”');
+  L.push("Do not pitch what they already left:");
+  pb.avoid.forEach(x => L.push("— " + x));
+  L.push("First-call angles to test:");
+  pb.questions.forEach(x => L.push("— " + x));
+  if(pb.cautions.length) L.push("Caution: " + pb.cautions.join(" "));
+  L.push("");
   const kept = arc.departures.length + arc.pursuits.length;
   L.push("Confidence: " + arc.confidence + " · " + kept + " claim" + (kept===1?"":"s") + " survived verbatim check");
   L.push("Generated by narrative-sourcing — https://pbchrist.github.io/narrative-sourcing/");
