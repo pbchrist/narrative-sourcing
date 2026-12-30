@@ -1,1 +1,5 @@
-{"url": "https://patrick-beastmaster.tailf32530.ts.net/llm/v1/chat/completions", "updated": "2026-09-05T04:09:57Z", "note": "Tailscale Funnel on a stable hostname. Replaces trycloudflare quick tunnels, which get a random hostname and die on restart -- that is why this file kept going stale."}
+{
+  "url": "https://narrative-model.iconic.onl/v1/chat/completions",
+  "model": "qwen4-35b-a3b-uncensored",
+  "note": "Stable Cloudflare named tunnel to the existing bounded model bridge on Beastmaster; production Qwen4 35B MoE. No private-address browser dependency."
+}

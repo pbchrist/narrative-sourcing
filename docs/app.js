@@ -1,16 +1,11 @@
 "use strict";
 const $=s=>document.querySelector(s);
 const LS="ns.settings.v1";
-// Default: a bridge fronting a self-hosted Qwen 3.8. Nothing for a visitor to
-// configure. Settings exists only for people who want their own model.
-// Not the tailnet hostname: on your own tailnet that resolves to a 100.x
-// address and Chrome refuses it from a public page. This is public for all.
-// Stable Tailscale Funnel hostname. This used to be a trycloudflare quick tunnel,
-// which gets a random name and dies on restart -- so this constant went stale
-// within days and became the dead fallback behind a stale endpoint.json. Both
-// have to point somewhere real, not just the JSON.
-const HOSTED={url:"https://patrick-beastmaster.tailf32530.ts.net/llm/v1/chat/completions",
-              model:"",key:""};
+// Production Qwen4 35B-A3B runs on Patrick's hardware behind a stable public
+// hostname. The previous Tailscale hostname resolved privately on the owner's
+// tailnet and Chromium blocked the request before it reached the model.
+const HOSTED={url:"https://narrative-model.iconic.onl/v1/chat/completions",
+              model:"qwen4-35b-a3b-uncensored",key:""};
 
 const PRESETS={
   hosted:{url:HOSTED.url,model:HOSTED.model},
@@ -92,22 +87,10 @@ function fitTo(text, room){
   return text.slice(0, brk > keep - 400 ? brk : keep);
 }
 
-// Nobody's model is the default any more, least of all mine.
-//
-// The box behind the hosted address is two consumer GPUs in a house, serving
-// one request at a time at roughly a minute each. That is fine for one person
-// and it is a smoking crater the moment this page is in front of a crowd:
-// visitor two waits a minute, visitor fifty waits an hour, and an open
-// inference endpoint is an invitation to spend somebody else's electricity.
-//
-// It is also the wrong shape for what this argues. The claim is that a
-// recruiter should not hand candidates to a service and trust what comes
-// back. Running a service that reads candidates would contradict it. So the
-// page ships the part that proves the rule - the worked example and the
-// ablation - with no model at all, and the live read runs against whatever
-// endpoint the person at the keyboard chose.
+// The worked example is stored locally and makes no inference request.
+// Live reads default to the bounded self-hosted model; custom endpoints remain optional.
 function settings(){ let s={}; try{s=JSON.parse(localStorage.getItem(LS))||{};}catch{}
-  return s; }
+  return isRetiredHostedURL(s.url) ? {} : s; }
 const configured = () => !!(settings().url || HOSTED.url);
 
 // ---- the verbatim check, same rule as the CLI -------------------------------
@@ -253,21 +236,13 @@ function score(beats){
 }
 
 // ---- where the hosted model actually is -------------------------------------
-// The public address is a Tailscale Funnel on a stable hostname, served under
-// /llm. It replaced a Cloudflare quick tunnel, whose hostname was gone the
-// moment cloudflared restarted -- which is why this file kept going stale.
-// The sister app, talent-market-map, sat pointed at a dead quick tunnel for
-// two weeks telling everybody the machine was asleep while the machine was
-// awake and serving this one.
-//
-// endpoint.json beside this file still wins, so the address can move without a
-// deploy. The constant above is the fallback for when that file is missing or
-// names a host that cannot be trusted to still exist.
-//
-// Any address on a quick tunnel is a snapshot with an expiry date, wherever it
-// arrived from. Nothing downstream gets to trust one -- not endpoint.json, not
-// a saved setting.
+// Reject rotating quick tunnels and the retired default Funnel hostname.
+// Other deliberately configured user endpoints remain supported.
 const isEphemeralHost = u => /\.trycloudflare\.com/.test(u);
+const isRetiredHostedURL = u => typeof u === "string" &&
+  /^https:\/\/patrick-beastmaster\.tailf32530\.ts\.net\/llm\/v1\/chat\/completions\/?$/.test(u);
+const validHostedURL = u => typeof u === "string" && /^https:\/\//.test(u)
+  && !isEphemeralHost(u) && !isRetiredHostedURL(u);
 
 let RESOLVED_URL = null;
 async function hostedURL(fallback){
@@ -278,8 +253,7 @@ async function hostedURL(fallback){
       const d = await r.json();
       // An ephemeral address here is worse than no address: it overrides the
       // stable fallback below with a host that may already be NXDOMAIN.
-      if(d && typeof d.url === "string" && /^https:\/\//.test(d.url)
-         && !isEphemeralHost(d.url)){
+      if(d && validHostedURL(d.url)){
         return (RESOLVED_URL = d.url);
       }
     }
@@ -297,7 +271,7 @@ async function endpointFor(s, fallback){
   // away. trycloudflare names are ephemeral; anyone who saved one in Settings
   // is pinned to a dead host forever, which breaks the app worst for the people
   // who opened Settings most.
-  if(s.url && !isEphemeralHost(s.url)) return s.url;
+  if(s.url && !isEphemeralHost(s.url) && !isRetiredHostedURL(s.url)) return s.url;
   return await hostedURL(fallback);
 }
 
@@ -319,7 +293,8 @@ async function complete(prompt, sys=SYSTEM){
     // seed is honoured by llama.cpp and ignored by everyone else.
     body={messages:[{role:"system",content:sys},{role:"user",content:prompt}],
           temperature:0,top_p:1,seed:7,max_tokens:8000};
-    if(s.model) body.model=s.model; }
+    if(s.model) body.model=s.model;
+    else if(url === HOSTED.url) body.model=HOSTED.model; }
   const r=await fetch(url,{method:"POST",headers:h,body:JSON.stringify(body)});
   if(!r.ok) throw new Error(`${r.status} from your endpoint. ${(await r.text()).slice(0,180)}`);
   const d=await r.json();
