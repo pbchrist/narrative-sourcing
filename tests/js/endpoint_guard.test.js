@@ -67,6 +67,9 @@ function is(actual, expected, label) {
   served = { url: 'http://insecure.example.com/v1/chat/completions' };
   is(await lift().hostedURL(STABLE), STABLE, 'a non-https address is refused');
 
+  served = { url: 'https://patrick-beastmaster.tailf32530.ts.net/llm/v1/chat/completions' };
+  is(await lift().hostedURL(STABLE), STABLE, 'the retired private-resolving Funnel cannot override the public fallback');
+
   const { isEphemeralHost } = lift();
   is(isEphemeralHost('https://a-b-c-d.trycloudflare.com/v1/chat/completions'), true,
      'quick tunnels are recognised');
