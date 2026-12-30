@@ -807,7 +807,7 @@ async function showExample(){
   const ex = await loadExample();
   if(!ex){ status("The worked example could not be loaded.", 1); return; }
   const data = extractJSON(ex.content);
-  // Straight through the real gates - nothing here is precomputed.
+  // Straight through the real gates - the model run is saved, the gates run live.
   processArc(data, ex.profile, ex.name || "");
   // The result headings all say "their", and the only thing marking this as an
   // example used to be two words at the tail of a long status line. A first-time
@@ -818,7 +818,7 @@ async function showExample(){
   banner.className = "examplemark";
   banner.innerHTML = `<span class="lbl">Example &mdash; not your search</span>
     <p>This is <b>${who}&rsquo;s own LinkedIn profile</b>, exported as a PDF and run through
-    the checks below, live, just now. Nothing here is precomputed. To read someone else,
+    the checks below, live, just now. The reading itself is a real run on Patrick&rsquo;s own hardware, saved so it loads instantly. To read someone else,
     paste their profile into the box above &mdash; or drop their PDF, Word doc or text
     file straight onto it.</p>`;
   const out = $("#out");
