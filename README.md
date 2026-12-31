@@ -1,6 +1,6 @@
 # narrative-sourcing
 
-**The hosted app is offline.** This repo is private and GitHub Pages is not enabled (last deploy 2026-09-08). To use it, serve `docs/` locally (`python3 -m http.server -d docs`) and open the printed address.
+**[Open the live Narrative Sourcing app](https://pbchrist.github.io/narrative-sourcing/)**. This is a public repository, with the browser application hosted on GitHub Pages from `main/docs`. You can also serve `docs/` locally with `python3 -m http.server -d docs` and open the printed address. Running an analysis requires a compatible model endpoint; the hosted page itself is accessible without installing the project.
 
 AI outreach doesn't work anymore. Recruiters use AI to write
 personalized messages at scale, candidates recognize them on sight and
